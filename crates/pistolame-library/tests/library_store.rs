@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use pistolame_core::testing::{CD_STEREO, generate_fixture};
-use pistolame_library::{AlbumKey, AlbumTextOverride, ArtworkId, LibraryStore};
+use pistolame_library::{AlbumKey, AlbumMerge, AlbumTextOverride, ArtworkId, LibraryStore};
 
 /// A fresh folder with a music subfolder holding `track_count` copies of a generated FLAC,
 /// and the database path beside it.
@@ -342,6 +342,29 @@ fn edited_album_text_survives_reopening_and_can_be_cleared() {
         .set_album_text(&album, &AlbumTextOverride::default())
         .unwrap();
     assert!(store.snapshot().unwrap().text_overrides.is_empty());
+}
+
+#[test]
+fn album_merge_survives_reopening_and_can_be_undone() {
+    let library = TestLibrary::new("album-merge", 1);
+    let mut store = library.open();
+    let bonus = AlbumKey {
+        directory: library.music.join("Bonus"),
+        title: "Album (Bonus)".into(),
+    };
+    let merge = AlbumMerge {
+        target: AlbumKey {
+            directory: library.music.clone(),
+            title: "Album".into(),
+        },
+        disc_number: 2,
+    };
+    store.set_album_merge(&bonus, Some(&merge)).unwrap();
+    drop(store);
+    let mut store = library.open();
+    assert_eq!(store.snapshot().unwrap().album_merges[&bonus], merge);
+    store.set_album_merge(&bonus, None).unwrap();
+    assert!(store.snapshot().unwrap().album_merges.is_empty());
 }
 
 #[test]

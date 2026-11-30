@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+mod album_attach;
 mod album_editor;
 mod artist_editor;
 mod artist_photo_picker;
@@ -56,6 +57,15 @@ struct Album {
     artwork: Option<ArtworkId>,
     /// Whether the user chose this cover (stored in the library, files untouched).
     has_custom_artwork: bool,
+    /// Albums the user attached to this one as further discs, in disc order.
+    attached: Vec<AttachedAlbum>,
+}
+
+/// An album shown as one disc of another (see `album_merging`).
+#[derive(Clone)]
+struct AttachedAlbum {
+    key: AlbumKey,
+    disc_number: u64,
 }
 
 /// For each album of the catalog, what tells it apart from a namesake (see
@@ -147,6 +157,12 @@ struct AlbumEditDraft {
     index: usize,
     pending_artwork: PendingArtwork,
     artists: Vec<String>,
+    /// The album this one should show inside, as its next disc, once saved.
+    attach_to: Option<AlbumKey>,
+    /// Albums offered as targets for `attach_to`, as indices into the catalog.
+    attach_candidates: Vec<usize>,
+    /// Attached albums to show on their own again, once saved.
+    detached: Vec<AlbumKey>,
 }
 
 /// What the update worker sends back to the UI thread.
@@ -694,6 +710,20 @@ impl UiBridge {
             }
         });
         let handle = self.clone();
+        state.on_editor_attach_query_changed(move || handle.show_attach_candidates());
+        let handle = self.clone();
+        state.on_editor_choose_attach_target(move |row| {
+            if let Ok(row) = usize::try_from(row) {
+                handle.editor_choose_attach_target(row);
+            }
+        });
+        let handle = self.clone();
+        state.on_editor_detach(move |row| {
+            if let Ok(row) = usize::try_from(row) {
+                handle.editor_detach(row);
+            }
+        });
+        let handle = self.clone();
         state.on_cancel_album_edit(move || handle.close_album_editor());
         let handle = self.clone();
         state.on_play_track(move |album, track| {
@@ -1229,31 +1259,45 @@ fn synchronize_in_background(
     Ok(())
 }
 
-/// Groups tracks into albums (same folder, same album tag), tracks in disc/track order. The
-/// chosen cover wins over the files' own cover.
+/// Groups tracks into albums (same folder, same album tag), tracks in disc/track order; an
+/// album the user attached to another shows inside it, under its disc. The chosen cover wins
+/// over the files' own cover.
 fn albums_from_snapshot(snapshot: LibrarySnapshot) -> Vec<Album> {
+    let merges = crate::album_merging::applicable_merges(&snapshot.tracks, &snapshot.album_merges);
+    let (own_tracks, attached_tracks): (Vec<MusicFile>, Vec<MusicFile>) = snapshot
+        .tracks
+        .into_iter()
+        .partition(|track| !merges.contains_key(&AlbumKey::of(track)));
     let mut albums: Vec<Album> = Vec::new();
     let mut positions: std::collections::HashMap<AlbumKey, usize> =
         std::collections::HashMap::new();
-    for track in snapshot.tracks {
+    for track in own_tracks {
         let key = AlbumKey::of(&track);
         let index = *positions.entry(key.clone()).or_insert_with(|| {
-            let artists = crate::album_artists::split(&track.artist);
-            albums.push(Album {
-                title: track.album.clone(),
-                artist: crate::album_artists::display(&artists),
-                artists,
-                tag_title: track.album.clone(),
-                tag_artist: track.artist.clone(),
-                key,
-                tracks: Vec::new(),
-                sort_keys: crate::album_sort::AlbumSortKeys::default(),
-                artwork: None,
-                has_custom_artwork: false,
-            });
+            albums.push(new_album(key, &track));
             albums.len() - 1
         });
         albums[index].tracks.push(track);
+    }
+    for mut track in attached_tracks {
+        let source = AlbumKey::of(&track);
+        let Some(merge) = merges.get(&source) else {
+            continue;
+        };
+        let Some(album) = positions
+            .get(&merge.target)
+            .and_then(|index| albums.get_mut(*index))
+        else {
+            continue;
+        };
+        if !album.attached.iter().any(|attached| attached.key == source) {
+            album.attached.push(AttachedAlbum {
+                key: source,
+                disc_number: merge.disc_number,
+            });
+        }
+        track.disc_number = merge.disc_number;
+        album.tracks.push(track);
     }
     for album in &mut albums {
         album.tracks.sort_by(|left, right| {
@@ -1263,6 +1307,7 @@ fn albums_from_snapshot(snapshot: LibrarySnapshot) -> Vec<Album> {
                 &right.path,
             ))
         });
+        album.attached.sort_by_key(|attached| attached.disc_number);
         if let Some(text) = snapshot.text_overrides.get(&album.key) {
             if let Some(title) = &text.title {
                 album.title = title.clone();
@@ -1278,6 +1323,24 @@ fn albums_from_snapshot(snapshot: LibrarySnapshot) -> Vec<Album> {
         album.sort_keys = sort_keys_of(album);
     }
     albums
+}
+
+/// An album holding no track yet, named after the tags of its first `track`.
+fn new_album(key: AlbumKey, track: &MusicFile) -> Album {
+    let artists = crate::album_artists::split(&track.artist);
+    Album {
+        title: track.album.clone(),
+        artist: crate::album_artists::display(&artists),
+        artists,
+        tag_title: track.album.clone(),
+        tag_artist: track.artist.clone(),
+        key,
+        tracks: Vec::new(),
+        sort_keys: crate::album_sort::AlbumSortKeys::default(),
+        artwork: None,
+        has_custom_artwork: false,
+        attached: Vec::new(),
+    }
 }
 
 /// What the grid's sort looks at: the files' sort tags when present (unless the user renamed
