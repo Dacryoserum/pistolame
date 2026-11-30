@@ -233,6 +233,17 @@ export global AppState {
     callback editor-remove-artist(int);
     in property <image> editor-artwork;
     in property <bool> editor-has-custom-artwork;
+    // "Rattacher à un album": the albums that may show this one as their next disc (sharing an
+    // artist, or matching the typed text), the chosen row (-1: none), and the albums already
+    // attached to this one ("Disque 2 · …"), each detachable. Applied on "Enregistrer".
+    in property <bool> editor-can-attach;
+    in-out property <string> editor-attach-query;
+    in property <[string]> editor-attach-candidates;
+    in property <int> editor-attach-target: -1;
+    in property <[string]> editor-attached;
+    callback editor-attach-query-changed();
+    callback editor-choose-attach-target(int);
+    callback editor-detach(int);
     // Playlists (stored in the library).
     in property <[PlaylistItem]> playlists;
     // Index of the highlighted playlist while `section` is `playlist`, else -1.

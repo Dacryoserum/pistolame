@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2
+
+### Features
+- "Modifier l'album" › "Rattacher à un album": a bonus edition tagged as its own album shows inside the main album as its next disc ("Disque 2"); the sheet lists the artist's other albums, or any album found by typing. The album holding it lists its attached discs, each detachable. Stored in the library, the files are never modified
+
 ## 0.8.1
 
 ### Features

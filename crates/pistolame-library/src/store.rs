@@ -18,7 +18,7 @@ const TRACKS_PER_TRANSACTION: usize = 256;
 
 /// Schema version stored in `PRAGMA user_version`; bump it with a migration when the schema
 /// changes.
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS roots (
@@ -95,6 +95,16 @@ CREATE TABLE IF NOT EXISTS album_artwork_overrides (
     artwork_hash TEXT NOT NULL REFERENCES artworks(hash),
     PRIMARY KEY (directory, album)
 );
+-- Albums the user filed as another disc of another album (a bonus edition tagged as its own
+-- album): their tracks show inside the target, under disc `disc_number`. Files untouched.
+CREATE TABLE IF NOT EXISTS album_merges (
+    directory TEXT NOT NULL,
+    album TEXT NOT NULL,
+    target_directory TEXT NOT NULL,
+    target_album TEXT NOT NULL,
+    disc_number INTEGER NOT NULL,
+    PRIMARY KEY (directory, album)
+);
 -- Forgetting a folder deletes its tracks by root; the cleanup of unused covers looks tracks up
 -- by cover.
 CREATE INDEX IF NOT EXISTS tracks_by_root ON tracks(root);
@@ -130,6 +140,8 @@ pub struct LibrarySnapshot {
     pub artwork_overrides: HashMap<AlbumKey, ArtworkId>,
     /// Album titles and artists the user edited, shown instead of the tags.
     pub text_overrides: HashMap<AlbumKey, AlbumTextOverride>,
+    /// Albums the user attached to another album as one of its discs.
+    pub album_merges: HashMap<AlbumKey, AlbumMerge>,
     /// The user's playlists, in creation order.
     pub playlists: Vec<Playlist>,
     /// Artist photos found online, by artist name as the library shows it.
@@ -157,6 +169,15 @@ pub struct AlbumTextOverride {
     pub title: Option<String>,
     /// Artist shown instead of the album artist tag.
     pub artist: Option<String>,
+}
+
+/// Where an attached album's tracks go: inside `target`, as disc `disc_number`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlbumMerge {
+    /// The album that shows the attached tracks.
+    pub target: AlbumKey,
+    /// The disc the attached tracks show under, whatever their own disc tag says.
+    pub disc_number: u64,
 }
 
 /// What a synchronization did.
@@ -404,6 +425,7 @@ impl LibraryStore {
             tracks,
             artwork_overrides,
             text_overrides: self.text_overrides()?,
+            album_merges: self.album_merges()?,
             playlists: self.playlists()?,
             artist_images: self.artist_images()?,
         })
@@ -694,6 +716,66 @@ impl LibraryStore {
             ],
         )?;
         Ok(())
+    }
+
+    /// Shows the tracks of `album` inside another album as one of its discs (`Some`), or as
+    /// their own album again (`None`). Music files are never modified.
+    ///
+    /// # Errors
+    /// Fails when the database cannot be written.
+    pub fn set_album_merge(
+        &mut self,
+        album: &AlbumKey,
+        merge: Option<&AlbumMerge>,
+    ) -> Result<(), LibraryError> {
+        let Some(merge) = merge else {
+            self.connection.execute(
+                "DELETE FROM album_merges WHERE directory = ?1 AND album = ?2",
+                params![path_text(&album.directory), album.title],
+            )?;
+            return Ok(());
+        };
+        self.connection.execute(
+            "INSERT INTO album_merges (directory, album, target_directory, target_album, disc_number)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (directory, album) DO UPDATE SET
+                target_directory = excluded.target_directory,
+                target_album = excluded.target_album,
+                disc_number = excluded.disc_number",
+            params![
+                path_text(&album.directory),
+                album.title,
+                path_text(&merge.target.directory),
+                merge.target.title,
+                sql_integer(merge.disc_number)
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn album_merges(&self) -> Result<HashMap<AlbumKey, AlbumMerge>, LibraryError> {
+        let mut statement = self.connection.prepare(
+            "SELECT directory, album, target_directory, target_album, disc_number
+             FROM album_merges",
+        )?;
+        let merges = statement
+            .query_map([], |row| {
+                Ok((
+                    AlbumKey {
+                        directory: PathBuf::from(row.get::<_, String>(0)?),
+                        title: row.get(1)?,
+                    },
+                    AlbumMerge {
+                        target: AlbumKey {
+                            directory: PathBuf::from(row.get::<_, String>(2)?),
+                            title: row.get(3)?,
+                        },
+                        disc_number: stored_count(row.get(4)?),
+                    },
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(merges)
     }
 
     /// Creates an empty playlist and returns its identifier.

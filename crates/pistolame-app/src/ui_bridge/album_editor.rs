@@ -26,9 +26,13 @@ impl UiBridge {
             index,
             pending_artwork: PendingArtwork::Unchanged,
             artists: album.artists.clone(),
+            attach_to: None,
+            attach_candidates: Vec::new(),
+            detached: Vec::new(),
         });
         drop(albums);
         self.show_editor_artists();
+        self.begin_album_attach();
     }
 
     /// Shows the draft's artists, and the track artists not yet among them.
@@ -206,6 +210,8 @@ impl UiBridge {
         if saved.is_none() {
             return;
         }
+        let attach_to = draft.attach_to.clone();
+        let detached = draft.detached.clone();
         if let Some(album) = self.albums.borrow_mut().get_mut(draft.index) {
             album.title = text.title.clone().unwrap_or(tag_title);
             album.artists =
@@ -226,6 +232,7 @@ impl UiBridge {
         }
         self.close_album_editor();
         self.refresh_album(draft.index);
+        self.save_album_attachments(attach_to.as_ref(), &detached, &key);
     }
 
     pub(super) fn close_album_editor(&self) {

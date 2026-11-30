@@ -2791,9 +2791,73 @@ export component AlbumEditor inherits Rectangle {
                 suggestion-touch := TouchArea { mouse-cursor: pointer; clicked => { AppState.editor-add-suggested-artist(index); } }
             }
         }
+        if AppState.editor-attached.length > 0: Txt { role: TextRole.label; text: "DISQUES RATTACHÉS"; color: Tokens.text-secondary; }
+        for attached[index] in AppState.editor-attached: Rectangle {
+            height: 28px;
+            border-radius: 7px;
+            background: Tokens.fill-control;
+            Txt { x: 10px; width: parent.width - 44px; height: parent.height; text: attached; overflow: elide; }
+            IconButton {
+                x: parent.width - 28px; y: 2px; width: 24px; height: 24px;
+                icon: Icons.x; icon-size: 12px; icon-color: Tokens.text-secondary;
+                label: "Détacher " + attached;
+                clicked => { AppState.editor-detach(index); }
+            }
+        }
+        if AppState.editor-can-attach: Txt { role: TextRole.label; text: "RATTACHER À UN ALBUM (DISQUE SUIVANT)"; color: Tokens.text-secondary; }
+        if AppState.editor-can-attach: Rectangle {
+            height: 30px;
+            border-radius: 7px;
+            background: Tokens.surface-field;
+            border-width: attach-query.has-focus ? 2px : 0px;
+            border-color: Tokens.focus-ring;
+            Txt {
+                x: 10px; width: parent.width - 20px; height: parent.height;
+                text: "Chercher un album"; color: Tokens.text-tertiary;
+                visible: attach-query.text == "";
+            }
+            attach-query := TextInput {
+                x: 10px; width: parent.width - 20px; height: parent.height;
+                single-line: true;
+                vertical-alignment: center;
+                font-family: "Inter";
+                font-size: 13px;
+                color: Tokens.text-primary;
+                selection-background-color: Tokens.accent.with-alpha(0.35);
+                selection-foreground-color: Tokens.text-primary;
+                accessible-label: "Chercher un album auquel rattacher celui-ci";
+                text <=> AppState.editor-attach-query;
+                edited => { AppState.editor-attach-query-changed(); }
+            }
+        }
+        if AppState.editor-can-attach && AppState.editor-attach-candidates.length > 0: ListView {
+            height: min(AppState.editor-attach-candidates.length * 26px, 130px);
+            for candidate[index] in AppState.editor-attach-candidates: Rectangle {
+                property <bool> is-chosen: index == AppState.editor-attach-target;
+                height: 26px;
+                border-radius: 6px;
+                background: is-chosen ? Tokens.accent.with-alpha(0.18) : candidate-touch.has-hover ? Tokens.fill-row-hover : transparent;
+                if is-chosen: Icon { x: 8px; y: 7px; width: 12px; height: 12px; source: Icons.check; colorize: Tokens.accent; }
+                Txt { x: 28px; width: parent.width - 36px; height: parent.height; role: TextRole.callout; text: candidate; overflow: elide; }
+                candidate-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { AppState.editor-choose-attach-target(index); }
+                }
+                accessible-role: button;
+                accessible-label: (is-chosen ? "Choisi : " : "Rattacher à ") + candidate;
+                accessible-action-default => { AppState.editor-choose-attach-target(index); }
+            }
+        }
+        if AppState.editor-can-attach && AppState.editor-attach-candidates.length == 0: Txt {
+            role: TextRole.caption;
+            text: AppState.editor-attach-query == "" ? "Aucun autre album de cet artiste : cherchez-le par son titre." : "Aucun album trouvé.";
+            color: Tokens.text-tertiary;
+            wrap: word-wrap;
+            height: self.preferred-height;
+        }
         Txt {
             role: TextRole.caption;
-            text: "Vos fichiers ne sont pas modifiés. Un album à plusieurs artistes apparaît sous chacun d’eux. Sans titre ni artiste, l’album reprend les informations des fichiers.";
+            text: "Vos fichiers ne sont pas modifiés. Un album à plusieurs artistes apparaît sous chacun d’eux ; un album rattaché devient un disque de l’autre. Sans titre ni artiste, l’album reprend les informations des fichiers.";
             color: Tokens.text-tertiary;
             wrap: word-wrap;
             height: self.preferred-height;

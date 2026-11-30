@@ -8,7 +8,7 @@ mod watcher;
 
 pub use artwork::ArtworkId;
 pub use store::{
-    AlbumKey, AlbumTextOverride, LibraryError, LibrarySnapshot, LibraryStore, Playlist,
+    AlbumKey, AlbumMerge, AlbumTextOverride, LibraryError, LibrarySnapshot, LibraryStore, Playlist,
     SynchronizationReport,
 };
 pub use watcher::{FolderChange, FolderWatcher};
