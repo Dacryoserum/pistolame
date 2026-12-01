@@ -23,6 +23,7 @@ mod artist_editor;
 mod artist_photo_picker;
 mod browsing;
 mod diagnostics_glue;
+mod library_cleanup;
 mod library_sync;
 mod media_session;
 mod navigation_glue;
@@ -206,6 +207,8 @@ pub(crate) struct UiBridge {
     imports: Receiver<LibraryUpdate>,
     import_sender: Sender<LibraryUpdate>,
     is_importing: Cell<bool>,
+    /// The running "Nettoyer" of the library, until its result is shown.
+    library_cleanup: RefCell<Option<Receiver<library_cleanup::CleanupOutcome>>>,
     album_edit: RefCell<Option<AlbumEditDraft>>,
     /// The user's playlists, as stored in the library.
     playlists: RefCell<Vec<Playlist>>,
@@ -341,6 +344,7 @@ impl UiBridge {
             imports: receiver,
             import_sender: sender,
             is_importing: Cell::new(false),
+            library_cleanup: RefCell::new(None),
             album_edit: RefCell::new(None),
             last_assessment: RefCell::new(None),
             update_messages,
@@ -654,6 +658,8 @@ impl UiBridge {
                 handle.synchronize_library(Vec::new());
             }
         });
+        let handle = self.clone();
+        state.on_clean_up_library(move || handle.clean_up_library());
         let handle = self.clone();
         state.on_remove_library_folder(move |index| {
             if let Ok(index) = usize::try_from(index) {
@@ -1023,6 +1029,7 @@ impl UiBridge {
         self.collect_analyses();
         self.collect_artist_photos();
         self.collect_artist_photo_search();
+        self.collect_library_cleanup();
         // Dropped files wait for an import in progress to finish.
         if !self.is_importing.get() && !self.dropped_paths.borrow().is_empty() {
             let paths = std::mem::take(&mut *self.dropped_paths.borrow_mut());

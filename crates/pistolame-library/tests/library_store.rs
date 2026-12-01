@@ -646,3 +646,45 @@ fn plays_are_counted_by_period() {
     assert_eq!(counts.get(&library.track(2)), Some(&1));
     assert!(store.play_counts_since(i64::MAX).unwrap().is_empty());
 }
+
+#[test]
+fn cleanup_forgets_a_deleted_album_folder_and_a_duplicate_copy() {
+    let library = TestLibrary::new("cleanup", 2);
+    let copy = library.folder.join("Copie").join("Album");
+    let gone = library.folder.join("Supprimé");
+    for folder in [&copy, &gone] {
+        std::fs::create_dir_all(folder).unwrap();
+        for index in 1..=2 {
+            std::fs::copy(
+                library.track(index),
+                folder.join(format!("{index:02}.flac")),
+            )
+            .unwrap();
+        }
+    }
+    let mut store = library.open();
+    store
+        .add_roots(&[library.music.clone(), copy.clone(), gone.clone()])
+        .unwrap();
+    store.synchronize().unwrap();
+    assert_eq!(paths(&store).len(), 6);
+    std::fs::remove_dir_all(&gone).unwrap();
+    // The synchronization keeps a vanished added folder (it may be an unplugged drive).
+    store.synchronize().unwrap();
+    assert_eq!(paths(&store).len(), 6);
+
+    let plan = store.plan_cleanup().unwrap();
+    assert_eq!(plan.missing_album_count, 1);
+    assert!(
+        plan.missing_tracks
+            .iter()
+            .all(|path| path.starts_with(&gone))
+    );
+    assert_eq!(plan.duplicate_album_count, 1);
+    assert_eq!(plan.duplicate_tracks.len(), 2);
+    store.remove_tracks(&plan.all_tracks()).unwrap();
+    assert_eq!(paths(&store).len(), 2);
+    assert!(store.plan_cleanup().unwrap().is_empty());
+    // The files of the kept copies are untouched.
+    assert!(library.track(1).exists() && copy.join("01.flac").exists());
+}

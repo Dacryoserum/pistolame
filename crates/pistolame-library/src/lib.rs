@@ -2,11 +2,13 @@
 #![forbid(unsafe_code)]
 
 mod artwork;
+mod cleanup;
 mod scan;
 mod store;
 mod watcher;
 
 pub use artwork::ArtworkId;
+pub use cleanup::{CleanupPlan, plan_cleanup};
 pub use store::{
     AlbumKey, AlbumMerge, AlbumTextOverride, LibraryError, LibrarySnapshot, LibraryStore, Playlist,
     SynchronizationReport,
