@@ -2080,6 +2080,12 @@ export component OutputSettings inherits Rectangle {
                 Txt { role: TextRole.title-3; height: 32px; text: "Bibliothèque"; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 PillButton {
+                    width: 124px;
+                    label: AppState.is-cleaning-library ? "Nettoyage…" : "Nettoyer";
+                    icon: Icons.trash;
+                    clicked => { AppState.clean-up-library(); }
+                }
+                PillButton {
                     width: 128px;
                     label: "Rescanner";
                     icon: Icons.arrows-clockwise;
@@ -2112,7 +2118,9 @@ export component OutputSettings inherits Rectangle {
             }
             Txt {
                 role: TextRole.callout;
-                text: "Retirer un dossier l’enlève de Pistolame ; vos fichiers ne sont jamais supprimés.";
+                text: "Retirer un dossier l’enlève de Pistolame. « Nettoyer » retire les albums supprimés du disque et les copies en double. Vos fichiers ne sont jamais supprimés.";
+                wrap: word-wrap;
+                height: self.preferred-height;
                 color: Tokens.text-tertiary;
             }
             SettingsCard {

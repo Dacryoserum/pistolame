@@ -328,6 +328,9 @@ export global AppState {
     in property <[string]> library-folders;
     callback remove-library-folder(int);
     callback rescan-library();
+    // "Nettoyer": forgets the albums gone from the disk and the duplicates (files untouched).
+    callback clean-up-library();
+    in property <bool> is-cleaning-library;
     callback check-for-updates();
     // Puts the version, the latest crash report and the end of the log on the clipboard.
     callback copy-diagnostic();

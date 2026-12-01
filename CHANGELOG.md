@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.3
+
+### Features
+- Réglages › Bibliothèque › "Nettoyer": forgets the albums whose files were deleted from the disk (even when the album's own folder was the one added) and the extra copies of albums held twice (same tracks, same format; the most played copy stays). A drive that is unplugged keeps its albums. Files are never touched, and "Annuler" brings everything back
+
 ## 0.8.2
 
 ### Features
